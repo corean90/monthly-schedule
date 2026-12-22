@@ -2,9 +2,18 @@
 <html lang="ko" data-theme="light">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <title>월간 스케쥴 · 직원공유용 (공휴일) v3</title>
   <meta name="theme-color" content="#2563eb" />
+  <meta name="description" content="직원 공유용 월간 근무 스케쥴 및 공휴일 달력" />
+  <link rel="manifest" href="./manifest.json" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="apple-mobile-web-app-title" content="월간 스케쥴" />
+  <link rel="apple-touch-icon" sizes="192x192" href="./icon-192.png" />
+  <link rel="icon" type="image/png" sizes="192x192" href="./icon-192.png" />
+  <link rel="icon" type="image/png" sizes="512x512" href="./icon-512.png" />
   <style>
     :root {
       --bg: #f1f5f9;
@@ -2346,8 +2355,7 @@
 
       function checkAlarms(now) {
         // Check once per minute window
-        const sec = now.getSeconds();
-        if (sec > 3) return;
+        const due = (t) => nowMinMs >= t && nowMinMs - t < 10;
         const nowMinMs = Math.floor(now.getTime() / 60000);
 
         // 1) Shift pre-alarm check (today & tomorrow for early morning shifts)
@@ -2365,7 +2373,7 @@
             const shiftStart = new Date(d.getFullYear(), d.getMonth(), d.getDate(), st.h, st.m, 0);
             const alarmTimeMs = Math.floor((shiftStart.getTime() - lead * 60000) / 60000);
             const fireKey = `shift_${key}_${parsed.raw}_${lead}`;
-            if (alarmTimeMs === nowMinMs && !state.firedAlarms[fireKey]) {
+            if (due(alarmTimeMs) && !state.firedAlarms[fireKey]) {
               state.firedAlarms[fireKey] = Date.now();
               safeSaveState();
               const modSpoken = parsed.mods.map(m => MOD_LABELS[m]).filter(Boolean).join(' ');
@@ -2395,7 +2403,7 @@
             const evStart = new Date(d.getFullYear(), d.getMonth(), d.getDate(), hh, mm, 0);
             const alarmTimeMs = Math.floor((evStart.getTime() - offMin * 60000) / 60000);
             const fireKey = `sched_${item.id}_${key}_${offMin}`;
-            if (alarmTimeMs === nowMinMs && !state.firedAlarms[fireKey]) {
+            if (due(alarmTimeMs) && !state.firedAlarms[fireKey]) {
               state.firedAlarms[fireKey] = Date.now();
               safeSaveState();
               const leadLabel = offMin === 0 ? '정시' : offMin === 1440 ? '하루 전' : `${offMin}분 전`;
@@ -3061,7 +3069,7 @@
         const tokenRe = getValidTokenRegex();
 
         // Pattern 1: "1 A9#", "1(화): A9#", "1:A9#"
-        const pairRegex = new RegExp(`(\\d{1,2})\\s*(?:\\([일월화수목금토]\\))?\\s*[:=\\-\\s]\\s*(${codeAlt})([#!\\*]*)`, 'gi');
+        const pairRegex = new RegExp(`(?:^|[^A-Za-z0-9])(\\d{1,2})\\s*(?:\\([일월화수목금토]\\))?\\s*[:=\\-\\s]\\s*(${codeAlt})([#!\\*]*)`, 'gi');
         let match;
         while ((match = pairRegex.exec(workingText)) !== null) {
           const day = parseInt(match[1], 10);
@@ -3070,21 +3078,22 @@
           }
         }
 
+        const badDays = [];
         // Fallback Pattern 2: sequential tokens (e.g. multi-employee row "김우영 A9# A7# E0 ...")
         if (Object.keys(parsedImportMap).length === 0) {
           const tokens = workingText.split(/[\s,|\/\t]+/).map(t => t.trim()).filter(Boolean);
           let dayIdx = 1;
           for (const tok of tokens) {
-            if (tokenRe.test(tok) && dayIdx <= 31) {
-              parsedImportMap[dayIdx++] = tok.toUpperCase();
-            }
+            if (dayIdx > 31) break;
+            if (tokenRe.test(tok)) parsedImportMap[dayIdx++] = tok.toUpperCase();
+            else if (dayIdx > 1) badDays.push(dayIdx++); // keep the date slot
           }
         }
 
         const keys = Object.keys(parsedImportMap).map(Number).sort((a, b) => a - b);
         document.getElementById('parsedCountLabel').textContent =
           keys.length > 0
-            ? `${matchedRowLabel}${keys.length}일치 근무 코드가 인식되었습니다.`
+            ? `${matchedRowLabel}${keys.length}일치 근무 코드가 인식되었습니다.${badDays.length ? ` ⚠ 확인 필요(비워 둠): ${badDays.join(', ')}일` : ''}${targetName && lines.length > 1 && !matchedRowLabel ? ' ⚠ 이름을 찾지 못했습니다. 다른 사람 근무가 섞였는지 확인하세요.' : ''}`
             : '인식된 근무 코드가 없습니다. 이름 또는 형식(예: 홍길동 A9# A7# E0 ...)을 확인하세요.';
 
         keys.forEach(d => {
@@ -3411,6 +3420,7 @@
       });
 
       document.getElementById('resetAllDataBtn').addEventListener('click', () => {
+        if (!window.confirm('모든 근무·일정·설정을 지울까요?')) return;
         const prev = JSON.stringify(state);
         state = DEFAULT_STATE();
         safeSaveState();
@@ -3494,12 +3504,34 @@
       });
 
 
+      // Swipe left/right to change month
+      let touchStart = null;
+      const calEl = document.getElementById('calGrid');
+      calEl.addEventListener('touchstart', (e) => {
+        touchStart = e.touches.length === 1 ? e.touches[0] : null;
+      }, { passive: true });
+      calEl.addEventListener('touchend', (e) => {
+        if (!touchStart) return;
+        const dx = e.changedTouches[0].clientX - touchStart.clientX;
+        const dy = e.changedTouches[0].clientY - touchStart.clientY;
+        touchStart = null;
+        if (Math.abs(dx) < 60 || Math.abs(dx) < Math.abs(dy) * 1.5) return;
+        document.getElementById(dx < 0 ? 'nextMonthBtn' : 'prevMonthBtn').click();
+      }, { passive: true });
+
       // Init
       applyTheme();
       renderLegend();
       renderCalendar();
       startClockSync();
     })();
+  </script>
+  <script>
+    if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
+      window.addEventListener('load', () => {
+        navigator.serviceWorker.register('./sw.js').catch(() => {});
+      });
+    }
   </script>
 </body>
 </html>
