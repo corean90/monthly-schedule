@@ -1713,11 +1713,11 @@
         <div class="form-row" style="margin-bottom:12px;">
           <div>
             <label class="field-label" for="importYearInput">적용 연도</label>
-            <input id="importYearInput" class="text-input" type="number" min="2020" max="2040" value="2026" />
+            <input id="importYearInput" class="text-input" type="number" min="2020" max="2040" value="2027" />
           </div>
           <div>
             <label class="field-label" for="importMonthInput">적용 월</label>
-            <input id="importMonthInput" class="text-input" type="number" min="1" max="12" value="12" />
+            <input id="importMonthInput" class="text-input" type="number" min="1" max="12" value="1" />
           </div>
         </div>
 
@@ -2927,8 +2927,10 @@
       function openImportSheet() {
         const tInp = document.getElementById('importTargetNameInput');
         if (tInp) tInp.value = state.userName || '';
-        document.getElementById('importYearInput').value = viewYear;
-        document.getElementById('importMonthInput').value = viewMonth;
+        // 기본은 2027년 1월, 그 뒤 달을 보고 있으면 보고 있는 달
+        const early = viewYear < 2027;
+        document.getElementById('importYearInput').value = early ? 2027 : viewYear;
+        document.getElementById('importMonthInput').value = early ? 1 : viewMonth;
         parsedImportMap = {};
         document.getElementById('parsedPreview').innerHTML = '';
         document.getElementById('parsedCountLabel').textContent = '파싱된 항목이 여기에 표시됩니다.';
