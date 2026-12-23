@@ -1758,7 +1758,8 @@
             <span>텍스트 붙여넣기 / 직접 파싱</span>
             <button id="parseTextBtn" class="pill-btn primary" type="button">미리보기</button>
           </div>
-          <textarea id="importPasteInput" class="textarea-input" style="min-height:86px;" placeholder="예시:&#10;1 A9#, 2 A7#, 3 E0, 4 A7!, 5 공, 6 무&#10;또는 줄바꿈 형식:&#10;1 A9#&#10;2 A7#&#10;또는 공백 구분 31개 코드 연속 입력:&#10;A9# A7# E0 A7! 공 무 ..."></textarea>
+          <p style="margin:0 0 6px;font-size:13px;font-weight:700;">✏️ 한 달치는 <b>1일부터 날짜 순서대로 근무코드만</b> 띄어서 입력하세요.<br>예: A9# A7# E0 A7! 공 무 …</p>
+<textarea id="importPasteInput" class="textarea-input" style="min-height:86px;" placeholder="날짜 순서대로 근무코드만 입력&#10;A9# A7# E0 A7! 공 무 A9# …"></textarea>
           <div id="parsedCountLabel" style="font-size:12px;color:var(--text-muted);margin-top:6px;">파싱된 항목이 여기에 표시됩니다.</div>
           <div id="parsedPreview" class="parsed-preview"></div>
         </div>
@@ -3068,6 +3069,9 @@
         const codeAlt = allCodes.join('|');
         const tokenRe = getValidTokenRegex();
 
+        // "31일 E4" → "31 E4" (날짜 글자를 근무 칸으로 세지 않도록)
+        workingText = workingText.replace(/(\d{1,2})\s*일/g, '$1 ');
+
         // Pattern 1: "1 A9#", "1(화): A9#", "1:A9#"
         const pairRegex = new RegExp(`(?:^|[^A-Za-z0-9])(\\d{1,2})\\s*(?:\\([일월화수목금토]\\))?\\s*[:=\\-\\s]\\s*(${codeAlt})([#!\\*]*)`, 'gi');
         let match;
@@ -3078,6 +3082,7 @@
           }
         }
 
+        const pairFound = Object.keys(parsedImportMap).length > 0;
         const badDays = [];
         // Fallback Pattern 2: sequential tokens (e.g. multi-employee row "김우영 A9# A7# E0 ...")
         if (Object.keys(parsedImportMap).length === 0) {
@@ -3093,7 +3098,7 @@
         const keys = Object.keys(parsedImportMap).map(Number).sort((a, b) => a - b);
         document.getElementById('parsedCountLabel').textContent =
           keys.length > 0
-            ? `${matchedRowLabel}${keys.length}일치 근무 코드가 인식되었습니다.${badDays.length ? ` ⚠ 확인 필요(비워 둠): ${badDays.join(', ')}일` : ''}${targetName && lines.length > 1 && !matchedRowLabel ? ' ⚠ 이름을 찾지 못했습니다. 다른 사람 근무가 섞였는지 확인하세요.' : ''}`
+            ? `${matchedRowLabel}${keys.length}일치 근무 코드가 인식되었습니다.${badDays.length ? ` ⚠ 확인 필요(비워 둠): ${badDays.join(', ')}일` : ''}${!pairFound && targetName && lines.length > 1 && !matchedRowLabel ? ' ⚠ 이름을 찾지 못했습니다. 다른 사람 근무가 섞였는지 확인하세요.' : ''}`
             : '인식된 근무 코드가 없습니다. 이름 또는 형식(예: 홍길동 A9# A7# E0 ...)을 확인하세요.';
 
         keys.forEach(d => {
